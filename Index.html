@@ -26,6 +26,8 @@ label{font-size:13px;color:#cbd5e1}
 button.action{background:#eab308;color:#172033;padding:13px;border:0;border-radius:8px;font-weight:bold;width:100%;margin:5px 0}
 button.danger{background:#a83232;color:white;border:0;padding:8px;border-radius:6px}
 button.small{background:#354a65;color:white;border:0;padding:8px;border-radius:6px}
+button.secondary{background:#354a65;color:white;border:0;padding:13px;border-radius:8px;font-weight:bold;width:100%;margin:5px 0}
+button.edit{background:#354a65;color:white;border:0;padding:8px;border-radius:6px;margin-right:4px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{text-align:left;padding:10px 6px;border-bottom:1px solid #35445a}
 th{color:#fbbf24}
@@ -34,6 +36,15 @@ th{color:#fbbf24}
 .hidden{display:none}
 .good{color:#4ade80}
 .bad{color:#fb7185}
+.form-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:600px){
+header{padding:16px}
+main{padding:10px}
+.stats{gap:8px}
+.stat{padding:12px}
+.stat strong{font-size:18px}
+th,td{white-space:nowrap}
+}
 </style>
 </head>
 <body>
@@ -92,7 +103,10 @@ th{color:#fbbf24}
 <input id="pprice" type="number" min="0" step="any" placeholder="Selling price">
 <label>Low stock warning level</label>
 <input id="pmin" type="number" min="0" step="any" value="5">
-<button class="action" onclick="addProduct()">SAVE PRODUCT</button>
+<div class="form-actions">
+<button class="action" id="saveProductButton" onclick="saveProduct()">SAVE PRODUCT</button>
+<button class="secondary hidden" id="cancelEditButton" onclick="cancelEdit()">CANCEL</button>
+</div>
 </div>
 <div class="panel">
 <h3>Product Inventory</h3>
@@ -177,6 +191,7 @@ th{color:#fbbf24}
 <script>
 const KEY="joyhope_shop_v1";
 let data;
+let editingProductId=null;
 try{
 data=JSON.parse(localStorage.getItem(KEY))||{products:[],sales:[],purchases:[],counts:[]};
 }catch(e){
@@ -189,8 +204,8 @@ render();
 function money(n){
 return "KSh "+Number(n||0).toLocaleString("en-KE",{maximumFractionDigits:2});
 }
-function dateNow(){
-return new Date().toLocaleDateString("en-CA");
+function dateNow(date=new Date()){
+return date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
 }
 function show(id,btn){
 document.querySelectorAll("main section").forEach(s=>s.classList.add("hidden"));
@@ -199,7 +214,7 @@ document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"))
 if(btn)btn.classList.add("active");
 render();
 }
-function addProduct(){
+function saveProduct(){
 let name=document.getElementById("pname").value.trim();
 let unit=document.getElementById("punit").value;
 let stock=Number(document.getElementById("pstock").value);
@@ -209,19 +224,49 @@ let min=Number(document.getElementById("pmin").value);
 if(!name||document.getElementById("pstock").value===""||
 document.getElementById("pcost").value===""||
 document.getElementById("pprice").value===""||
-stock<0||cost<0||price<0||min<0){
+![stock,cost,price,min].every(Number.isFinite)||stock<0||cost<0||price<0||min<0){
 alert("Please enter valid product details.");return;
 }
-data.products.push({id:Date.now()+Math.random(),name,unit,stock,cost,price,min});
+if(editingProductId!==null){
+let p=data.products.find(x=>x.id===editingProductId);
+if(!p){alert("Product could not be found.");return;}
+Object.assign(p,{name,unit,stock,cost,price,min});
+save();cancelEdit();alert("Product updated successfully!");
+}else{
+data.products.push({id:Date.now()+Math.floor(Math.random()*100000),name,unit,stock,cost,price,min});
+clearProductForm();save();alert("Product saved successfully!");
+}
+}
+function clearProductForm(){
 ["pname","pstock","pcost","pprice"].forEach(id=>document.getElementById(id).value="");
-save();alert("Product saved successfully!");
+document.getElementById("pmin").value="5";
+}
+function editProduct(id){
+let p=data.products.find(x=>x.id===id);
+if(!p)return;
+editingProductId=id;
+document.getElementById("pname").value=p.name;
+document.getElementById("punit").value=p.unit;
+document.getElementById("pstock").value=p.stock;
+document.getElementById("pcost").value=p.cost;
+document.getElementById("pprice").value=p.price;
+document.getElementById("pmin").value=p.min;
+document.getElementById("saveProductButton").textContent="UPDATE PRODUCT";
+document.getElementById("cancelEditButton").classList.remove("hidden");
+document.getElementById("pname").focus();
+}
+function cancelEdit(){
+editingProductId=null;
+clearProductForm();
+document.getElementById("saveProductButton").textContent="SAVE PRODUCT";
+document.getElementById("cancelEditButton").classList.add("hidden");
 }
 function makeSale(){
 let id=Number(document.getElementById("saleProduct").value);
 let p=data.products.find(x=>x.id===id);
 let q=Number(document.getElementById("saleQty").value);
 let price=Number(document.getElementById("salePrice").value);
-if(!p||!document.getElementById("saleQty").value||!document.getElementById("salePrice").value||q<=0||price<0){
+if(!p||!document.getElementById("saleQty").value||!document.getElementById("salePrice").value||!Number.isFinite(q)||!Number.isFinite(price)||q<=0||price<0){
 alert("Enter valid sale details.");return;
 }
 if(q>p.stock){alert("Not enough stock available!");return;}
@@ -238,7 +283,7 @@ let id=Number(document.getElementById("buyProduct").value);
 let p=data.products.find(x=>x.id===id);
 let q=Number(document.getElementById("buyQty").value);
 let cost=Number(document.getElementById("buyCost").value);
-if(!p||!document.getElementById("buyQty").value||!document.getElementById("buyCost").value||q<=0||cost<0){
+if(!p||!document.getElementById("buyQty").value||!document.getElementById("buyCost").value||!Number.isFinite(q)||!Number.isFinite(cost)||q<=0||cost<0){
 alert("Enter valid purchase details.");return;
 }
 let oldValue=p.stock*p.cost;
@@ -254,7 +299,7 @@ let id=Number(document.getElementById("countProduct").value);
 let p=data.products.find(x=>x.id===id);
 let value=document.getElementById("countQty").value;
 let q=Number(value);
-if(!p||value===""||q<0){alert("Enter a valid count.");return;}
+if(!p||value===""||!Number.isFinite(q)||q<0){alert("Enter a valid count.");return;}
 let old=p.stock;
 p.stock=q;
 data.counts.unshift({date:new Date().toISOString(),name:p.name,expected:old,actual:q,difference:q-old,unit:p.unit});
@@ -263,7 +308,9 @@ save();alert("Stock count updated!");
 }
 function deleteProduct(id){
 if(!confirm("Delete this product? Its sales and purchase history will remain."))return;
-data.products=data.products.filter(p=>p.id!==id);save();
+data.products=data.products.filter(p=>p.id!==id);
+if(editingProductId===id)cancelEdit();
+save();
 }
 function render(){
 let products=data.products;
@@ -276,9 +323,9 @@ if(products.some(p=>String(p.id)===old))el.value=old;
 document.getElementById("productList").innerHTML=products.map(p=>`
 <tr><td>${escapeHTML(p.name)}</td><td>${p.stock} ${p.unit}</td>
 <td>${money(p.cost)}</td><td>${money(p.price)}</td>
-<td><button class="danger" onclick="deleteProduct(${p.id})">Delete</button></td></tr>`).join("")||'<tr><td colspan="5">No products added.</td></tr>';
+<td><button class="edit" onclick="editProduct(${p.id})">Edit</button><button class="danger" onclick="deleteProduct(${p.id})">Delete</button></td></tr>`).join("")||'<tr><td colspan="5">No products added.</td></tr>';
 let today=dateNow();
-let todays=data.sales.filter(s=>s.date.slice(0,10)===today);
+let todays=data.sales.filter(s=>dateNow(new Date(s.date))===today);
 document.getElementById("today").textContent=new Date().toDateString();
 document.getElementById("todaySales").textContent=money(todays.reduce((a,s)=>a+s.total,0));
 document.getElementById("todayProfit").textContent=money(todays.reduce((a,s)=>a+s.profit,0));
@@ -297,9 +344,9 @@ function backup(){
 let blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
 let a=document.createElement("a");
 a.href=URL.createObjectURL(blob);
-a.download="Joy-Hope-Backup.json";
-a.click();
-URL.revokeObjectURL(a.href);
+a.download="Joy-Hope-Backup-"+new Date().toISOString().slice(0,10)+".json";
+document.body.appendChild(a);a.click();a.remove();
+setTimeout(()=>URL.revokeObjectURL(a.href),0);
 }
 function restore(){
 let file=document.getElementById("restoreFile").files[0];
@@ -309,6 +356,7 @@ reader.onload=()=>{
 try{
 let d=JSON.parse(reader.result);
 if(!Array.isArray(d.products)||!Array.isArray(d.sales)||!Array.isArray(d.purchases)||!Array.isArray(d.counts))throw Error();
+if(!d.products.every(p=>p&&typeof p.name==="string"&&typeof p.stock==="number"&&typeof p.cost==="number"&&typeof p.price==="number"))throw Error();
 if(!confirm("Restore backup? This replaces the current records."))return;
 data=d;save();alert("Backup restored!");
 }catch(e){alert("Invalid backup file.");}
