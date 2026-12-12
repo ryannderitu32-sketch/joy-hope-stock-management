@@ -5,12 +5,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Joy Hope Stock Management</title>
+<meta name="theme-color" content="#172438">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Joy Hope">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./app-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./app-icon.svg">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#101827;color:#f1f5f9;font-family:Arial,sans-serif}
 header{background:#172438;padding:20px}
+.header-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header h2{margin:0;color:#fbbf24}
 header p{margin:6px 0 0;color:#aab8ca;font-size:13px}
+button.install-app{background:#eab308;color:#172033;border:0;border-radius:8px;padding:10px 12px;font-weight:bold;white-space:nowrap}
 nav{display:flex;overflow-x:auto;background:#1c2b40}
 nav button{background:none;color:#cbd5e1;border:0;padding:15px 13px;white-space:nowrap}
 nav button.active{color:#fbbf24;border-bottom:3px solid #fbbf24}
@@ -39,6 +48,8 @@ th{color:#fbbf24}
 .form-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media(max-width:600px){
 header{padding:16px}
+.header-row{align-items:flex-start}
+button.install-app{font-size:12px;padding:9px}
 main{padding:10px}
 .stats{gap:8px}
 .stat{padding:12px}
@@ -50,8 +61,11 @@ th,td{white-space:nowrap}
 <body>
 
 <header>
-<h2>JOY HOPE</h2>
-<p>CEREAL & GENERAL SHOP • STOCK MANAGEMENT</p>
+<div class="header-row">
+<div><h2>JOY HOPE</h2>
+<p>CEREAL & GENERAL SHOP • STOCK MANAGEMENT</p></div>
+<button type="button" class="install-app" id="installAppButton" onclick="installApp()">INSTALL APP</button>
+</div>
 </header>
 
 <nav>
@@ -192,14 +206,50 @@ th,td{white-space:nowrap}
 const KEY="joyhope_shop_v1";
 let data;
 let editingProductId=null;
-try{
-data=JSON.parse(localStorage.getItem(KEY))||{products:[],sales:[],purchases:[],counts:[]};
-}catch(e){
-data={products:[],sales:[],purchases:[],counts:[]};
+let persistenceBlocked=false;
+function emptyData(){
+return {products:[],sales:[],purchases:[],counts:[]};
 }
-function save(){
-localStorage.setItem(KEY,JSON.stringify(data));
+function isValidData(value){
+const finiteFields=(record,fields)=>fields.every(field=>Number.isFinite(record[field]));
+const hasDate=value=>typeof value.date==="string"&&!Number.isNaN(Date.parse(value.date));
+return value&&typeof value==="object"&&!Array.isArray(value)&&
+Array.isArray(value.products)&&Array.isArray(value.sales)&&Array.isArray(value.purchases)&&Array.isArray(value.counts)&&
+value.products.every(p=>p&&typeof p.name==="string"&&typeof p.unit==="string"&&finiteFields(p,["id","stock","cost","price","min"])&&p.stock>=0&&p.cost>=0&&p.price>=0&&p.min>=0)&&
+value.sales.every(s=>s&&hasDate(s)&&typeof s.name==="string"&&typeof s.unit==="string"&&finiteFields(s,["qty","price","total","profit"]))&&
+value.purchases.every(p=>p&&hasDate(p)&&typeof p.name==="string"&&typeof p.unit==="string"&&finiteFields(p,["qty","cost","total"]))&&
+value.counts.every(c=>c&&hasDate(c)&&typeof c.name==="string"&&typeof c.unit==="string"&&finiteFields(c,["expected","actual","difference"]));
+}
+try{
+let stored=localStorage.getItem(KEY);
+data=stored?JSON.parse(stored):emptyData();
+if(!isValidData(data))throw new Error("Stored shop data has an invalid format.");
+}catch(error){
+console.error("Could not load saved shop data:",error);
+data=emptyData();
+persistenceBlocked=true;
+alert("Saved shop data could not be loaded. It has not been overwritten. Restore a valid backup before recording more changes.");
+}
+let persistedData=JSON.stringify(data);
+function save(allowRecovery=false){
+if(persistenceBlocked&&!allowRecovery){
+alert("Saving is paused until you restore a valid backup.");
+return false;
+}
+try{
+let snapshot=JSON.stringify(data);
+localStorage.setItem(KEY,snapshot);
+persistedData=snapshot;
+persistenceBlocked=false;
+}catch(error){
+console.error("Could not save shop data:",error);
+data=JSON.parse(persistedData);
 render();
+alert("Your change could not be saved, so it was rolled back. Check device storage and try again.");
+return false;
+}
+render();
+return true;
 }
 function money(n){
 return "KSh "+Number(n||0).toLocaleString("en-KE",{maximumFractionDigits:2});
@@ -213,6 +263,36 @@ document.getElementById(id).classList.remove("hidden");
 document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
 if(btn)btn.classList.add("active");
 render();
+}
+let installPrompt=null;
+async function installApp(){
+if(!installPrompt){
+alert("Install this app from your browser menu. On Android, choose Install app or Add to Home screen. On iPhone, open this page in Safari, tap Share, then Add to Home Screen.");
+return;
+}
+let prompt=installPrompt;
+installPrompt=null;
+try{
+await prompt.prompt();
+let result=await prompt.userChoice;
+if(result.outcome==="accepted")document.getElementById("installAppButton").textContent="APP INSTALLED";
+}catch(error){
+console.error("App installation prompt failed:",error);
+alert("The install prompt could not be opened. Use your browser menu to install the app.");
+}
+}
+window.addEventListener("beforeinstallprompt",event=>{
+event.preventDefault();
+installPrompt=event;
+});
+window.addEventListener("appinstalled",()=>{
+installPrompt=null;
+document.getElementById("installAppButton").textContent="APP INSTALLED";
+});
+if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
+window.addEventListener("load",()=>{
+navigator.serviceWorker.register("./service-worker.js").catch(error=>console.error("Service worker registration failed:",error));
+});
 }
 function saveProduct(){
 let name=document.getElementById("pname").value.trim();
@@ -231,10 +311,12 @@ if(editingProductId!==null){
 let p=data.products.find(x=>x.id===editingProductId);
 if(!p){alert("Product could not be found.");return;}
 Object.assign(p,{name,unit,stock,cost,price,min});
-save();cancelEdit();alert("Product updated successfully!");
+if(!save())return;
+cancelEdit();alert("Product updated successfully!");
 }else{
 data.products.push({id:Date.now()+Math.floor(Math.random()*100000),name,unit,stock,cost,price,min});
-clearProductForm();save();alert("Product saved successfully!");
+if(!save())return;
+clearProductForm();alert("Product saved successfully!");
 }
 }
 function clearProductForm(){
@@ -274,9 +356,10 @@ let total=q*price;
 let profit=q*(price-p.cost);
 p.stock-=q;
 data.sales.unshift({date:new Date().toISOString(),name:p.name,qty:q,unit:p.unit,price,total,profit});
+if(!save())return;
 document.getElementById("saleQty").value="";
 document.getElementById("salePrice").value="";
-save();alert("Sale recorded successfully!");
+alert("Sale recorded successfully!");
 }
 function makePurchase(){
 let id=Number(document.getElementById("buyProduct").value);
@@ -290,9 +373,10 @@ let oldValue=p.stock*p.cost;
 p.stock+=q;
 p.cost=(oldValue+q*cost)/p.stock;
 data.purchases.unshift({date:new Date().toISOString(),name:p.name,qty:q,unit:p.unit,cost,total:q*cost});
+if(!save())return;
 document.getElementById("buyQty").value="";
 document.getElementById("buyCost").value="";
-save();alert("Purchase recorded!");
+alert("Purchase recorded!");
 }
 function stockTake(){
 let id=Number(document.getElementById("countProduct").value);
@@ -303,8 +387,9 @@ if(!p||value===""||!Number.isFinite(q)||q<0){alert("Enter a valid count.");retur
 let old=p.stock;
 p.stock=q;
 data.counts.unshift({date:new Date().toISOString(),name:p.name,expected:old,actual:q,difference:q-old,unit:p.unit});
+if(!save())return;
 document.getElementById("countQty").value="";
-save();alert("Stock count updated!");
+alert("Stock count updated!");
 }
 function deleteProduct(id){
 if(!confirm("Delete this product? Its sales and purchase history will remain."))return;
@@ -355,12 +440,15 @@ let reader=new FileReader();
 reader.onload=()=>{
 try{
 let d=JSON.parse(reader.result);
-if(!Array.isArray(d.products)||!Array.isArray(d.sales)||!Array.isArray(d.purchases)||!Array.isArray(d.counts))throw Error();
-if(!d.products.every(p=>p&&typeof p.name==="string"&&typeof p.stock==="number"&&typeof p.cost==="number"&&typeof p.price==="number"))throw Error();
+if(!isValidData(d))throw Error();
 if(!confirm("Restore backup? This replaces the current records."))return;
-data=d;save();alert("Backup restored!");
+data=d;
+if(!save(true))return;
+document.getElementById("restoreFile").value="";
+alert("Backup restored!");
 }catch(e){alert("Invalid backup file.");}
 };
+reader.onerror=()=>alert("The backup file could not be read.");
 reader.readAsText(file);
 }
 render();

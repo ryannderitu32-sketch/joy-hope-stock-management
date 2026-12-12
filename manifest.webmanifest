@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Joy Hope Stock Management",
+  "short_name": "Joy Hope",
+  "description": "Manage shop stock, sales, purchases, and records.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#172438",
+  "icons": [
+    {
+      "src": "./app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
